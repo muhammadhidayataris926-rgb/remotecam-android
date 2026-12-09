@@ -1,0 +1,81 @@
+<!doctype html>
+<html lang="id">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="theme-color" content="#101827">
+  <title>RemoteCam Android</title>
+  <style>
+    :root{color-scheme:dark;--bg:#0b1220;--panel:#121d30;--line:#263750;--muted:#9fb0c7;--accent:#38bdf8;--green:#34d399;--red:#fb7185}
+    *{box-sizing:border-box}body{margin:0;background:linear-gradient(145deg,#0b1220,#13243b);font:16px system-ui,-apple-system,Segoe UI,sans-serif;color:#edf5ff;min-height:100vh}
+    main{max-width:760px;margin:auto;padding:28px 16px 48px}.top{display:flex;align-items:center;gap:12px;margin-bottom:22px}.logo{width:44px;height:44px;border-radius:14px;background:#123b56;display:grid;place-items:center;font-size:23px}
+    h1{font-size:24px;margin:0}p{color:var(--muted);line-height:1.55}.panel{background:#121d30;border:1px solid var(--line);border-radius:20px;padding:18px;margin:14px 0;box-shadow:0 14px 40px #0003}
+    video{width:100%;aspect-ratio:16/9;background:#050a12;border-radius:14px;object-fit:cover}.actions{display:flex;gap:10px;flex-wrap:wrap;margin-top:14px}
+    button{border:0;border-radius:12px;padding:12px 16px;font-weight:700;background:var(--accent);color:#061522;cursor:pointer}button.secondary{background:#263750;color:#edf5ff}button:disabled{opacity:.45;cursor:not-allowed}
+    .status{display:flex;align-items:center;gap:9px;font-size:14px;color:var(--muted);margin-top:12px}.dot{width:9px;height:9px;border-radius:50%;background:#64748b}.dot.on{background:var(--green);box-shadow:0 0 12px #34d39988}
+    .notice{border-left:3px solid var(--accent);padding:10px 12px;background:#0d2638;border-radius:8px;color:#c8eaff;font-size:14px}
+    .meter{height:9px;background:#263750;border-radius:99px;overflow:hidden;margin-top:9px}.meter span{display:block;height:100%;width:0;background:var(--green);transition:width .1s}
+    footer{font-size:13px;color:var(--muted);text-align:center;margin-top:24px}
+  </style>
+</head>
+<body>
+<main>
+  <header class="top"><div class="logo">◉</div><div><h1>RemoteCam Android</h1><div style="color:#9fb0c7;font-size:13px">Panel uji kamera & mikrofon</div></div></header>
+  <section class="panel">
+    <h2 style="margin:0 0 8px">Pratinjau kamera</h2>
+    <p>Tekan tombol mulai pada perangkat Android ini. Browser akan meminta izin kamera/mikrofon dan menampilkan indikator saat perangkat aktif.</p>
+    <video id="preview" autoplay playsinline muted></video>
+    <div class="status"><span id="cameraDot" class="dot"></span><span id="cameraStatus">Kamera nonaktif</span></div>
+    <div class="actions">
+      <button id="start">Izinkan & mulai</button>
+      <button id="stop" class="secondary" disabled>Hentikan</button>
+    </div>
+  </section>
+  <section class="panel">
+    <h2 style="margin:0 0 8px">Status mikrofon</h2>
+    <div class="status"><span id="micDot" class="dot"></span><span id="micStatus">Mikrofon nonaktif</span></div>
+    <div class="meter"><span id="level"></span></div>
+    <p style="font-size:13px;margin-bottom:0">Pengukur suara lokal. Audio tidak direkam atau dikirim ke server pada versi awal ini.</p>
+  </section>
+  <div class="notice">Privasi: kamera dan mikrofon hanya aktif setelah pengguna menekan tombol dan menyetujui izin browser. Tidak ada aktivasi diam-diam atau akses tersembunyi dari jarak jauh.</div>
+  <footer>RemoteCam Android · Versi awal · Gunakan melalui HTTPS</footer>
+</main>
+<script>
+const preview=document.getElementById('preview'),startBtn=document.getElementById('start'),stopBtn=document.getElementById('stop');
+const cameraStatus=document.getElementById('cameraStatus'),micStatus=document.getElementById('micStatus');
+const cameraDot=document.getElementById('cameraDot'),micDot=document.getElementById('micDot'),level=document.getElementById('level');
+let stream=null,audioContext=null,analyser=null,source=null,raf=0;
+function setActive(active){
+ cameraDot.classList.toggle('on',active);micDot.classList.toggle('on',active);
+ cameraStatus.textContent=active?'Kamera aktif':'Kamera nonaktif';
+ micStatus.textContent=active?'Mikrofon aktif':'Mikrofon nonaktif';
+ startBtn.disabled=active;stopBtn.disabled=!active;
+}
+async function start(){
+ try{
+  if(!navigator.mediaDevices?.getUserMedia) throw new Error('Browser tidak mendukung kamera/mikrofon. Buka halaman melalui HTTPS.');
+  stream=await navigator.mediaDevices.getUserMedia({video:{facingMode:'environment'},audio:true});
+  preview.srcObject=stream;setActive(true);
+  const AudioCtx=window.AudioContext||window.webkitAudioContext;
+  if(AudioCtx){
+   audioContext=new AudioCtx();await audioContext.resume();
+   analyser=audioContext.createAnalyser();analyser.fftSize=256;
+   source=audioContext.createMediaStreamSource(stream);source.connect(analyser);
+   const data=new Uint8Array(analyser.frequencyBinCount);
+   const draw=()=>{analyser.getByteTimeDomainData(data);let sum=0;for(const v of data){const x=(v-128)/128;sum+=x*x;}const rms=Math.sqrt(sum/data.length);level.style.width=Math.min(100,Math.round(rms*260))+'%';raf=requestAnimationFrame(draw);};
+   draw();
+  }
+ }catch(err){alert('Tidak dapat mengaktifkan perangkat: '+err.message);stop();}
+}
+function stop(){
+ if(raf)cancelAnimationFrame(raf);raf=0;
+ if(stream){stream.getTracks().forEach(t=>t.stop());stream=null;}
+ if(audioContext){audioContext.close().catch(()=>{});audioContext=null;}
+ preview.srcObject=null;level.style.width='0%';setActive(false);
+}
+startBtn.addEventListener('click',start);stopBtn.addEventListener('click',stop);
+window.addEventListener('pagehide',stop);
+setActive(false);
+</script>
+</body>
+</html>
