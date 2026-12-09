@@ -12,69 +12,115 @@
     h1{font-size:24px;margin:0}p{color:var(--muted);line-height:1.55}.panel{background:#121d30;border:1px solid var(--line);border-radius:20px;padding:18px;margin:14px 0;box-shadow:0 14px 40px #0003}
     video{width:100%;aspect-ratio:16/9;background:#050a12;border-radius:14px;object-fit:cover}.actions{display:flex;gap:10px;flex-wrap:wrap;margin-top:14px}
     button{border:0;border-radius:12px;padding:12px 16px;font-weight:700;background:var(--accent);color:#061522;cursor:pointer}button.secondary{background:#263750;color:#edf5ff}button:disabled{opacity:.45;cursor:not-allowed}
+    input{display:block;width:100%;padding:13px;margin:9px 0;background:#0b1525;border:1px solid var(--line);border-radius:10px;color:#fff;font:inherit}
     .status{display:flex;align-items:center;gap:9px;font-size:14px;color:var(--muted);margin-top:12px}.dot{width:9px;height:9px;border-radius:50%;background:#64748b}.dot.on{background:var(--green);box-shadow:0 0 12px #34d39988}
     .notice{border-left:3px solid var(--accent);padding:10px 12px;background:#0d2638;border-radius:8px;color:#c8eaff;font-size:14px}
     .meter{height:9px;background:#263750;border-radius:99px;overflow:hidden;margin-top:9px}.meter span{display:block;height:100%;width:0;background:var(--green);transition:width .1s}
+    .small{font-size:13px;color:var(--muted)}.hidden{display:none}#message{white-space:pre-wrap;color:#fbbf24;font-size:13px;margin-top:10px}
     footer{font-size:13px;color:var(--muted);text-align:center;margin-top:24px}
   </style>
 </head>
 <body>
 <main>
-  <header class="top"><div class="logo">◉</div><div><h1>RemoteCam Android</h1><div style="color:#9fb0c7;font-size:13px">Panel uji kamera & mikrofon</div></div></header>
+  <header class="top"><div class="logo">◉</div><div><h1>RemoteCam Android</h1><div class="small">Akun, status perangkat, dan uji kamera/mikrofon</div></div></header>
+  <section class="panel" id="authPanel">
+    <h2 style="margin:0 0 8px">Masuk / Daftar akun</h2>
+    <p class="small">Gunakan email dan kata sandi milik Anda. Akun ini dipakai untuk mengamankan status perangkat.</p>
+    <input id="email" type="email" autocomplete="username" placeholder="Alamat email">
+    <input id="password" type="password" autocomplete="current-password" placeholder="Kata sandi (minimal 6 karakter)">
+    <div class="actions"><button id="login">Masuk</button><button id="register" class="secondary">Buat akun</button></div>
+    <div id="message" role="status"></div>
+  </section>
+  <section class="panel hidden" id="accountPanel">
+    <div class="status"><span class="dot on"></span><span id="accountText">Akun terhubung</span></div>
+    <div class="actions"><button id="logout" class="secondary">Keluar</button></div>
+  </section>
   <section class="panel">
     <h2 style="margin:0 0 8px">Pratinjau kamera</h2>
-    <p>Tekan tombol mulai pada perangkat Android ini. Browser akan meminta izin kamera/mikrofon dan menampilkan indikator saat perangkat aktif.</p>
+    <p>Di perangkat yang akan dipantau, pengguna harus menekan tombol mulai dan menyetujui izin kamera/mikrofon. Status aktif akan disimpan ke Firebase.</p>
     <video id="preview" autoplay playsinline muted></video>
     <div class="status"><span id="cameraDot" class="dot"></span><span id="cameraStatus">Kamera nonaktif</span></div>
-    <div class="actions">
-      <button id="start">Izinkan & mulai</button>
-      <button id="stop" class="secondary" disabled>Hentikan</button>
-    </div>
+    <div class="actions"><button id="start" disabled>Izinkan & mulai</button><button id="stop" class="secondary" disabled>Hentikan</button></div>
   </section>
   <section class="panel">
     <h2 style="margin:0 0 8px">Status mikrofon</h2>
     <div class="status"><span id="micDot" class="dot"></span><span id="micStatus">Mikrofon nonaktif</span></div>
     <div class="meter"><span id="level"></span></div>
-    <p style="font-size:13px;margin-bottom:0">Pengukur suara lokal. Audio tidak direkam atau dikirim ke server pada versi awal ini.</p>
+    <p class="small">Pengukur suara lokal. Audio/video belum dikirim atau disiarkan ke perangkat lain.</p>
   </section>
-  <div class="notice">Privasi: kamera dan mikrofon hanya aktif setelah pengguna menekan tombol dan menyetujui izin browser. Tidak ada aktivasi diam-diam atau akses tersembunyi dari jarak jauh.</div>
-  <footer>RemoteCam Android · Versi awal · Gunakan melalui HTTPS</footer>
+  <div class="notice">Privasi: kamera dan mikrofon hanya aktif setelah pengguna menekan tombol dan menyetujui izin browser. Indikator aktif ditampilkan. Tidak ada aktivasi diam-diam.</div>
+  <footer>RemoteCam Android · Gunakan melalui HTTPS</footer>
 </main>
-<script>
-const preview=document.getElementById('preview'),startBtn=document.getElementById('start'),stopBtn=document.getElementById('stop');
-const cameraStatus=document.getElementById('cameraStatus'),micStatus=document.getElementById('micStatus');
-const cameraDot=document.getElementById('cameraDot'),micDot=document.getElementById('micDot'),level=document.getElementById('level');
-let stream=null,audioContext=null,analyser=null,source=null,raf=0;
+<script type="module">
+import { initializeApp } from "https://www.gstatic.com/firebasejs/13.4.0/firebase-app.js";
+import { getAuth, createUserWithEmailAndPassword, signInWithEmailAndPassword, onAuthStateChanged, signOut } from "https://www.gstatic.com/firebasejs/13.4.0/firebase-auth.js";
+import { getDatabase, ref, set, serverTimestamp } from "https://www.gstatic.com/firebasejs/13.4.0/firebase-database.js";
+
+const firebaseConfig = {
+  apiKey: "AIzaSyAN_69DLI7Y1IB_a8D0fL2YvqGzi-ySIYk",
+  authDomain: "cctv-376c6.firebaseapp.com",
+  databaseURL: "https://cctv-376c6-default-rtdb.asia-southeast1.firebasedatabase.app",
+  projectId: "cctv-376c6",
+  storageBucket: "cctv-376c6.firebasestorage.app",
+  messagingSenderId: "157108508830",
+  appId: "1:157108508830:web:7ff2a5f7de2e54b1b1838f"
+};
+const app=initializeApp(firebaseConfig),auth=getAuth(app),db=getDatabase(app);
+const $=id=>document.getElementById(id);
+const preview=$('preview'),startBtn=$('start'),stopBtn=$('stop'),message=$('message');
+let stream=null,audioContext=null,analyser=null,raf=0,currentUser=null;
+const statusRef=()=>currentUser?ref(db,'deviceStatus/'+currentUser.uid):null;
 function setActive(active){
- cameraDot.classList.toggle('on',active);micDot.classList.toggle('on',active);
- cameraStatus.textContent=active?'Kamera aktif':'Kamera nonaktif';
- micStatus.textContent=active?'Mikrofon aktif':'Mikrofon nonaktif';
- startBtn.disabled=active;stopBtn.disabled=!active;
+ $('cameraDot').classList.toggle('on',active);$('micDot').classList.toggle('on',active);
+ $('cameraStatus').textContent=active?'Kamera aktif':'Kamera nonaktif';
+ $('micStatus').textContent=active?'Mikrofon aktif':'Mikrofon nonaktif';
+ startBtn.disabled=active||!currentUser;stopBtn.disabled=!active;
 }
+async function saveStatus(active){
+ if(!currentUser)return;
+ await set(statusRef(),{active,camera:active,microphone:active,updatedAt:serverTimestamp(),email:currentUser.email||''});
+}
+$('register').addEventListener('click',async()=>{
+ message.textContent='';
+ try{await createUserWithEmailAndPassword(auth,$('email').value.trim(),$('password').value);}
+ catch(e){message.textContent='Gagal membuat akun: '+e.message;}
+});
+$('login').addEventListener('click',async()=>{
+ message.textContent='';
+ try{await signInWithEmailAndPassword(auth,$('email').value.trim(),$('password').value);}
+ catch(e){message.textContent='Gagal masuk: '+e.message;}
+});
+$('logout').addEventListener('click',async()=>{await stop();await signOut(auth);});
+onAuthStateChanged(auth,user=>{
+ currentUser=user;
+ $('authPanel').classList.toggle('hidden',!!user);$('accountPanel').classList.toggle('hidden',!user);
+ $('accountText').textContent=user?'Masuk sebagai '+user.email:'';
+ startBtn.disabled=!user||!!stream;
+ if(!user&&stream)stop();
+});
 async function start(){
+ if(!currentUser){message.textContent='Silakan masuk terlebih dahulu.';return;}
  try{
-  if(!navigator.mediaDevices?.getUserMedia) throw new Error('Browser tidak mendukung kamera/mikrofon. Buka halaman melalui HTTPS.');
+  if(!navigator.mediaDevices?.getUserMedia)throw new Error('Browser tidak mendukung kamera/mikrofon. Gunakan HTTPS.');
   stream=await navigator.mediaDevices.getUserMedia({video:{facingMode:'environment'},audio:true});
-  preview.srcObject=stream;setActive(true);
+  preview.srcObject=stream;setActive(true);await saveStatus(true);
   const AudioCtx=window.AudioContext||window.webkitAudioContext;
   if(AudioCtx){
-   audioContext=new AudioCtx();await audioContext.resume();
-   analyser=audioContext.createAnalyser();analyser.fftSize=256;
-   source=audioContext.createMediaStreamSource(stream);source.connect(analyser);
-   const data=new Uint8Array(analyser.frequencyBinCount);
-   const draw=()=>{analyser.getByteTimeDomainData(data);let sum=0;for(const v of data){const x=(v-128)/128;sum+=x*x;}const rms=Math.sqrt(sum/data.length);level.style.width=Math.min(100,Math.round(rms*260))+'%';raf=requestAnimationFrame(draw);};
-   draw();
+   audioContext=new AudioCtx();await audioContext.resume();analyser=audioContext.createAnalyser();analyser.fftSize=256;
+   audioContext.createMediaStreamSource(stream).connect(analyser);const data=new Uint8Array(analyser.frequencyBinCount);
+   const draw=()=>{if(!analyser)return;analyser.getByteTimeDomainData(data);let sum=0;for(const v of data){const x=(v-128)/128;sum+=x*x;}$('level').style.width=Math.min(100,Math.round(Math.sqrt(sum/data.length)*260))+'%';raf=requestAnimationFrame(draw);};draw();
   }
- }catch(err){alert('Tidak dapat mengaktifkan perangkat: '+err.message);stop();}
+ }catch(e){message.textContent='Kamera/mikrofon atau Firebase gagal: '+e.message;await stop();}
 }
-function stop(){
+async function stop(){
  if(raf)cancelAnimationFrame(raf);raf=0;
  if(stream){stream.getTracks().forEach(t=>t.stop());stream=null;}
- if(audioContext){audioContext.close().catch(()=>{});audioContext=null;}
- preview.srcObject=null;level.style.width='0%';setActive(false);
+ if(audioContext){await audioContext.close().catch(()=>{});audioContext=null;}
+ preview.srcObject=null;$('level').style.width='0%';setActive(false);
+ if(currentUser){try{await saveStatus(false);}catch(e){message.textContent='Perangkat berhenti, tetapi status Firebase belum diperbarui. Periksa aturan database.';}}
 }
 startBtn.addEventListener('click',start);stopBtn.addEventListener('click',stop);
-window.addEventListener('pagehide',stop);
+window.addEventListener('pagehide',()=>{if(stream)stream.getTracks().forEach(t=>t.stop());});
 setActive(false);
 </script>
 </body>
